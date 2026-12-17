@@ -7,9 +7,16 @@ ENV NODE_VERSION=${NODE_VERSION}
 ENV TZ=Europe/Berlin
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 
+# nginx from the official nginx.org stable repo: Ubuntu's 1.24.0 lacks the
+# NGINX2Root fixes (CVE-2026-123007 et al., fixed in 1.30.7 / 1.31.9).
+# apt upgrade pulls in all pending security fixes of the base image.
 RUN apt update --fix-missing && \
-    apt install -y software-properties-common && \
-    add-apt-repository ppa:ondrej/php && \
+    apt install -y --no-install-recommends ca-certificates curl gnupg && \
+    curl -fsSL https://nginx.org/keys/nginx_signing.key | gpg --dearmor -o /usr/share/keyrings/nginx-archive-keyring.gpg && \
+    echo "deb [signed-by=/usr/share/keyrings/nginx-archive-keyring.gpg] https://nginx.org/packages/ubuntu noble nginx" > /etc/apt/sources.list.d/nginx.list && \
+    printf "Package: *\nPin: origin nginx.org\nPin-Priority: 900\n" > /etc/apt/preferences.d/99nginx && \
+    apt update && \
+    apt upgrade -y && \
     apt install -y \
     curl \
     git \
@@ -28,7 +35,12 @@ RUN echo www-data ALL=\(root\) NOPASSWD:ALL > /etc/sudoers.d/www-data \
     && chmod 0440 /etc/sudoers.d/www-data
 
 # Nginx config
-RUN rm -f /etc/nginx/sites-enabled/* && rm -f /etc/nginx/sites-available/*
+# The nginx.org package ships conf.d/default.conf (a second server on :80) and
+# no sites-* directories.
+RUN rm -f /etc/nginx/conf.d/default.conf && \
+    mkdir -p /etc/nginx/sites-available /etc/nginx/sites-enabled && \
+    rm -f /etc/nginx/sites-enabled/* /etc/nginx/sites-available/* && \
+    mkdir -p /var/cache/nginx && chown -R www-data:www-data /var/cache/nginx
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/sites-available/ /etc/nginx/sites-available/
 COPY nginx/mime.types /etc/nginx/mime.types
